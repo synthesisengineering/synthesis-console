@@ -61,6 +61,21 @@ test("configuration status reads no credential, including on demo sources", () =
   expect(mac.calls).toEqual([]);
 });
 
+test("Linux previews check the variable name without reading its value", () => {
+  let reads = 0;
+  const env = Object.defineProperty({}, "CATALOG_SLACK_FIXTURE", {
+    enumerable: true,
+    get() { reads++; return "catalog fixture"; },
+  });
+  const linux = fixture("linux", env);
+  expect(config.slackTokenConfigured(catalog, linux.credentials)).toBe(true);
+  expect(reads).toBe(0);
+  expect(linux.calls).toEqual([]);
+  const empty = fixture("linux", { CATALOG_SLACK_FIXTURE: "" });
+  expect(config.slackTokenConfigured(catalog, empty.credentials)).toBe(true);
+  expect(config.getSlackToken(catalog, empty.credentials)).toBeUndefined();
+});
+
 test("a page, preview and unconfirmed draft use configuration alone; a confirmed request reports a missing item", async () => {
   const home = mkdtempSync(join(tmpdir(), "catalog-slack-page-"));
   const source = { ...catalog, root: home, plans_dir: "plans", default_active: true };
