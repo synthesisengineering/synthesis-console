@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { load } from "js-yaml";
 
 const setupModule = new URL("./setup-slack.ts", import.meta.url).href;
+const recoveryModule = new URL("./slack-setup-config.ts", import.meta.url).href;
 const configModule = new URL("../src/config.ts", import.meta.url).href;
 const original = [
   "# Whole-file note", "sources:", "  - name: catalog", "    root: /catalog",
@@ -29,6 +30,7 @@ beforeEach(() => {
   writeFileSync(driver, `
     import { readFileSync, renameSync, writeFileSync } from "node:fs";
     import { configureSlackSource } from ${JSON.stringify(setupModule)};
+    import * as recovery from ${JSON.stringify(recoveryModule)};
     import * as appConfig from ${JSON.stringify(configModule)};
     const [mode, source = "catalog"] = process.argv.slice(2);
     const selectedSource = (name) => ({
@@ -55,6 +57,7 @@ beforeEach(() => {
         const rows = JSON.parse(readFileSync(recordPath, "utf8"));
         rows[selected] = "updated " + selected + " record";
         writeFileSync(recordPath, JSON.stringify(rows));
+        if (mode === "unconfirmed") throw new recovery.CredentialStoreInterrupted("fixture process interrupted");
         return "updated";
       };
       let fileChanges = 0;
@@ -159,6 +162,15 @@ test("an unavailable rollback preserves the original configuration for the sourc
   expect(run("saved").exitCode).toBe(0);
   expect(state()).toEqual(["TNEW2", "TPEER"]);
   expect(readdirSync(directory)).toEqual(["writer.lock"]);
+});
+
+test("an interrupted store child with an unconfirmed outcome holds the selected source until retry", () => {
+  expect(run("unconfirmed").exitCode).not.toBe(0);
+  expect(JSON.parse(readFileSync(records, "utf8")).catalog).toBe("updated catalog record");
+  expect(run("read").exitCode).toBe(0);
+  expect(labels()).toEqual([null, "shelves environment label"]);
+  expect(run("saved").exitCode).toBe(0);
+  expect(state()).toEqual(["TNEW2", "TPEER"]);
 });
 
 test("a simultaneous second writer retries without losing either source update", () => {
