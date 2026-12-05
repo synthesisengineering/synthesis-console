@@ -25,14 +25,14 @@ async function fixture(mode: string) {
   const initial = loadConfig(), initialCatalog = findSource(initial.sources, "catalog")!, peer = findSource(initial.sources, "shelves")!;
   const records = { catalog: "earlier catalog entry", shelves: "independent shelves entry" };
   const calls: string[] = [];
-  let beforeLookup: (() => void) | undefined;
+  let beforeLookup: (() => string | void) | undefined;
   const fake: SlackTokenRuntime = {
     platform: "darwin", env: {}, account: () => "catalog-reader", setupPending: slackSetupPending,
     run: (_command, args) => {
       const name = args[args.indexOf("-s") + 1].replace("synthesis-console-slack-", "");
       calls.push(name);
-      beforeLookup?.();
-      return {status: 0, stdout: records[name as keyof typeof records]};
+      const observed = beforeLookup?.();
+      return {status: 0, stdout: observed ?? records[name as keyof typeof records]};
     },
   };
   const app = planRoutes(initial, fake);
@@ -49,12 +49,19 @@ async function fixture(mode: string) {
     writeFileSync(join(homedir(), ".synthesis/console.yaml"), "sources: [\n");
     return {page: await inspect(app.request(path)), result: getSlackToken(initialCatalog, fake) ?? null, calls};
   }
-  if (mode === "mid-read") {
+  if (["mid-read", "restored-mid-read", "peer-mid-read"].includes(mode)) {
     beforeLookup = () => {
       beforeLookup = undefined;
       rotate(() => { records.catalog = "updated catalog entry"; return "updated"; });
+      if (mode === "restored-mid-read") {
+        const observed = records.catalog;
+        configureSlackSource("catalog", "CATALOG_SAMPLE", {workspace_url: earlierHost, team_id: "TOLD1"}, {
+          platform: "darwin", skipZshrc: true, store: () => { records.catalog = "restored catalog entry"; return "updated"; },
+        });
+        return observed;
+      }
     };
-    return {result: getSlackToken(initialCatalog, fake) ?? null, peer: getSlackToken(peer, fake), calls};
+    return {result: getSlackToken(mode === "peer-mid-read" ? peer : initialCatalog, fake) ?? null, peer: getSlackToken(peer, fake), calls};
   }
   let tentative = initial, pendingPage: Response | Promise<Response> | undefined;
   let pendingPreview: Response | Promise<Response> | undefined;
@@ -90,7 +97,7 @@ async function fixture(mode: string) {
 if (process.argv[2] === "--reader-fixture") {
   writeFileSync(join(homedir(), "result.json"), JSON.stringify(await fixture(process.argv[3])));
 } else {
-  for (const mode of ["saved", "refused", "mid-read", "invalid"]) {
+  for (const mode of ["saved", "refused", "mid-read", "restored-mid-read", "peer-mid-read", "invalid"]) {
     test(`a running source reader checks its committed workspace: ${mode}`, () => {
       const home = mkdtempSync(join(tmpdir(),"catalog-running-reader-"));
       try {
@@ -101,8 +108,10 @@ if (process.argv[2] === "--reader-fixture") {
         });
         expect(proc.exitCode).toBe(0);
         const result = JSON.parse(readFileSync(join(home,"result.json"),"utf8"));
-        if (mode === "invalid" || mode === "mid-read") {
-          expect(result.result).toBeNull();
+        if (mode === "invalid" || mode.endsWith("mid-read")) {
+          if (mode === "restored-mid-read") expect(result.result).toBe("restored catalog entry");
+          else if (mode === "peer-mid-read") expect(result.result).toBe("independent shelves entry");
+          else expect(result.result).toBeNull();
           if (mode === "invalid") { expect(result.page.status).toBe(503); expect(result.calls).toEqual([]); }
           else expect(result.peer).toBe("independent shelves entry");
           return;
