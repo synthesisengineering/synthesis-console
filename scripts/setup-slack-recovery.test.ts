@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { load } from "js-yaml";
@@ -46,7 +46,7 @@ beforeEach(() => {
     } else {
       const store = (selected) => {
         writeFileSync(result, JSON.stringify(readLabels()));
-        if (mode === "refused") throw new Error("fixture store unavailable");
+        if (mode === "refused" || mode === "rollback-error") throw new Error("fixture store unavailable");
         if (mode === "interrupted") process.exit(23);
         if (mode === "nested") {
           const other = Bun.spawnSync([process.execPath, import.meta.path, "saved", "shelves"], {env: process.env, timeout: 3000});
@@ -61,6 +61,7 @@ beforeEach(() => {
       const replaceFile = (staged, target) => {
         fileChanges++;
         if (mode === "write-error") throw new Error("fixture config directory unavailable");
+        if (mode === "rollback-error" && fileChanges === 2) throw new Error("fixture rollback unavailable");
         renameSync(staged, target);
       };
       configureSlackSource(source, source === "catalog" ? "CATALOG_SAMPLE" : "SHELVES_SAMPLE",
@@ -142,6 +143,22 @@ test("an interrupted update keeps its hold through a failed retry and preserves 
   expect(state()).toEqual(["TNEW2", "TPEER2"]);
   expect(run("read").exitCode).toBe(0);
   expect(labels()).toEqual(["catalog environment label", "shelves environment label"]);
+  expect(readdirSync(join(home, ".synthesis/.synthesis-console-slack-setup"))).toEqual(["writer.lock"]);
+});
+
+test("an unavailable rollback preserves the original configuration for the source until recovery", () => {
+  const failed = run("rollback-error");
+  expect(failed.exitCode).not.toBe(0);
+  expect(failed.stderr.toString()).toContain("Setup remains paused");
+  const directory = join(home, ".synthesis/.synthesis-console-slack-setup");
+  const marker = readdirSync(directory).find(name => name.endsWith(".pending"));
+  expect(marker).toBeDefined();
+  expect(readFileSync(join(directory, marker!, "original.yaml"), "utf8")).toBe(original);
+  expect(run("read").exitCode).toBe(0);
+  expect(labels()).toEqual([null, "shelves environment label"]);
+  expect(run("saved").exitCode).toBe(0);
+  expect(state()).toEqual(["TNEW2", "TPEER"]);
+  expect(readdirSync(directory)).toEqual(["writer.lock"]);
 });
 
 test("a simultaneous second writer retries without losing either source update", () => {
