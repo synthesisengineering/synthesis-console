@@ -246,8 +246,10 @@ async function main(): Promise<void> {
   const channelsOnly = flags.has("--channels-only");
   const dryRun = flags.has("--dry-run");
 
+  const usage = "Usage: synthesis-console sync-slack <source-name> [--users-only|--channels-only] [--dry-run]";
+  if (sourceName === "--help" || sourceName === "-h") { console.log(usage); return; }
   if (!sourceName) {
-    console.error("Usage: bun run scripts/sync-slack-directory.ts <source-name> [--users-only|--channels-only|--dry-run]");
+    console.error(usage);
     process.exit(1);
   }
 

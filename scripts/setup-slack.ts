@@ -20,8 +20,11 @@
 import { readFileSync, writeFileSync, existsSync, appendFileSync } from "fs";
 import { homedir, userInfo } from "os";
 import { join } from "path";
+import { fileURLToPath } from "node:url";
+import type { renameSync } from "node:fs";
 import { spawnSync } from "child_process";
 import { loadConfig, findSource, slackKeychainService } from "../src/config.js";
+import { CredentialStoreInterrupted, updateConsoleYaml } from "./slack-setup-config.js";
 
 const ZSHRC = join(homedir(), ".zshrc");
 const CONSOLE_YAML = join(homedir(), ".synthesis", "console.yaml");
@@ -49,116 +52,6 @@ function workspaceUrlFromAuthTest(at: AuthTestResponse): string | undefined {
   // url is "https://<workspace>.slack.com/"; we want "<workspace>.slack.com"
   const m = at.url.match(/^https?:\/\/([^/]+)/);
   return m ? m[1] : undefined;
-}
-
-/**
- * Update the slack: block of a named source in console.yaml. Uncomments
- * workspace_url and team_id (or appends them if missing) and writes the
- * supplied values. Other lines and comments are preserved exactly.
- */
-function updateConsoleYaml(
-  yamlPath: string,
-  sourceName: string,
-  values: { workspace_url: string; team_id: string }
-): void {
-  const raw = readFileSync(yamlPath, "utf-8");
-  const lines = raw.split("\n");
-
-  // Find the source block start: a line `- name: <sourceName>` at top-level indent (2 spaces).
-  let sourceStart = -1;
-  for (let i = 0; i < lines.length; i++) {
-    if (/^\s{2}-\s+name:\s*\S+/.test(lines[i])) {
-      const m = lines[i].match(/name:\s*(\S+)/);
-      if (m && m[1] === sourceName) {
-        sourceStart = i;
-        break;
-      }
-    }
-  }
-  if (sourceStart < 0) {
-    throw new Error(`Source "${sourceName}" not found in ${yamlPath}.`);
-  }
-
-  // Find the next source start (or end of file) — that's our block end.
-  let sourceEnd = lines.length;
-  for (let i = sourceStart + 1; i < lines.length; i++) {
-    if (/^\s{2}-\s+name:\s*\S+/.test(lines[i])) {
-      sourceEnd = i;
-      break;
-    }
-    // Also stop at top-level keys like "port:" that are at indent 0.
-    if (/^\S/.test(lines[i])) {
-      sourceEnd = i;
-      break;
-    }
-  }
-
-  // Find the slack: block within the source.
-  let slackKeyLine = -1;
-  for (let i = sourceStart; i < sourceEnd; i++) {
-    if (/^\s{4}slack:\s*$/.test(lines[i])) {
-      slackKeyLine = i;
-      break;
-    }
-  }
-  if (slackKeyLine < 0) {
-    // Insert a slack: block at the end of the source.
-    lines.splice(
-      sourceEnd,
-      0,
-      `    slack:`,
-      `      workspace_url: ${values.workspace_url}`,
-      `      team_id: ${values.team_id}`
-    );
-    writeFileSync(yamlPath, lines.join("\n"), "utf-8");
-    return;
-  }
-
-  // Find the slack block extent.
-  let slackEnd = sourceEnd;
-  for (let i = slackKeyLine + 1; i < sourceEnd; i++) {
-    // Slack block lines are indented at 6 (two extra past source indent of 4)
-    // OR they're commented at indent 6. Anything at indent 4 or less is OUT.
-    if (lines[i].length === 0) continue;
-    if (/^\s{0,4}\S/.test(lines[i])) {
-      slackEnd = i;
-      break;
-    }
-  }
-
-  // Update or insert workspace_url + team_id within the slack block.
-  upsertKey(lines, slackKeyLine + 1, slackEnd, "workspace_url", values.workspace_url, 6);
-  upsertKey(lines, slackKeyLine + 1, slackEnd, "team_id", values.team_id, 6);
-
-  writeFileSync(yamlPath, lines.join("\n"), "utf-8");
-}
-
-function upsertKey(
-  lines: string[],
-  blockStart: number,
-  blockEnd: number,
-  key: string,
-  value: string,
-  indent: number
-): void {
-  const indentStr = " ".repeat(indent);
-  const target = `${indentStr}${key}: ${value}`;
-
-  for (let i = blockStart; i < blockEnd; i++) {
-    const line = lines[i];
-    // Match either uncommented or commented version of the key.
-    const re = new RegExp(`^\\s*#?\\s*${key}\\s*:\\s*(.*)$`);
-    const m = line.match(re);
-    if (m && /^\s*[#\s]*\w/.test(line.split(":")[0])) {
-      // Make sure it's our key, not a substring.
-      if (line.replace(/^\s*#?\s*/, "").startsWith(`${key}:`)) {
-        lines[i] = target;
-        return;
-      }
-    }
-  }
-  // Not found — insert at the start of the block (right after the slack: line).
-  lines.splice(blockStart, 0, target);
 }
 
 /**
@@ -191,6 +84,9 @@ function storeTokenInKeychain(sourceName: string, token: string): "added" | "upd
     ],
     { encoding: "utf-8" }
   );
+  if (res.status === null && (res.signal || res.pid > 0)) {
+    throw new CredentialStoreInterrupted("macOS did not confirm the Keychain replacement.");
+  }
   if (res.status !== 0) {
     throw new Error(`security add-generic-password failed: ${res.stderr}`);
   }
@@ -225,8 +121,8 @@ function ensureZshrcExport(sourceName: string, envName: string): "added" | "upda
 }
 
 function runSyncSlack(sourceName: string, env: NodeJS.ProcessEnv): boolean {
-  const here = new URL("./sync-slack-directory.ts", import.meta.url).pathname;
-  const res = spawnSync("bun", ["run", here, sourceName], {
+  const here = fileURLToPath(new URL("./sync-slack-directory.ts", import.meta.url));
+  const res = spawnSync(process.execPath, ["run", here, sourceName], {
     stdio: "inherit",
     env,
   });
@@ -238,20 +134,19 @@ export function configureSlackSource(
   sourceName: string,
   envName: string,
   workspace: { workspace_url: string; team_id: string },
-  options: { platform: NodeJS.Platform; skipZshrc: boolean; store(source: string): "added" | "updated" },
+  options: { platform: NodeJS.Platform; skipZshrc: boolean; store(source: string): "added" | "updated"; replaceFile?: typeof renameSync },
 ): void {
   console.log(`Updating ${CONSOLE_YAML}...`);
-  updateConsoleYaml(CONSOLE_YAML, sourceName, workspace);
-  console.log(`  Wrote workspace_url and team_id under sources[${sourceName}].slack.`);
-
-  if (options.platform === "darwin") {
+  const store = options.platform === "darwin" ? () => {
     console.log("Storing the source's token in the macOS Keychain...");
     const stored = options.store(sourceName);
     console.log(`  ${slackKeychainService(sourceName)}: ${stored}.`);
-    if (!options.skipZshrc) {
-      const result = ensureZshrcExport(sourceName, envName);
-      console.log(`  ${envName} shell export: ${result}.`);
-    }
+  } : undefined;
+  updateConsoleYaml(CONSOLE_YAML, sourceName, envName, workspace, store, options.replaceFile);
+  console.log(`  Wrote workspace_url and team_id under sources[${sourceName}].slack.`);
+  if (options.platform === "darwin" && !options.skipZshrc) {
+    const result = ensureZshrcExport(sourceName, envName);
+    console.log(`  ${envName} shell export: ${result}.`);
   }
 }
 
@@ -262,8 +157,10 @@ async function main(): Promise<void> {
   const skipZshrc = flags.has("--no-zshrc");
   const skipSync = flags.has("--no-sync");
 
+  const usage = "Usage: synthesis-console setup-slack <source-name> [--no-zshrc] [--no-sync]";
+  if (sourceName === "--help" || sourceName === "-h") { console.log(usage); return; }
   if (!sourceName) {
-    console.error("Usage: bun run scripts/setup-slack.ts <source-name> [--no-zshrc] [--no-sync]");
+    console.error(usage);
     process.exit(1);
   }
 

@@ -12,6 +12,8 @@ Usage: synthesis-console COMMAND
   --help | --version                  Read package information
   start [--demo]                      Run on loopback in the foreground
   demo                                Run with bundled sample data only
+  setup-slack <source-name>           Configure a source's Slack integration
+  sync-slack <source-name>            Refresh that source's Slack directories
   autostart status | install | uninstall        Explicit login service registration/removal
 
 Bun 1.3.13+ is required. The Conformance, Context, Autopilot and Sync views read
@@ -32,6 +34,9 @@ if(command==="start"||command==="demo") {
  if(args.some(x=>x!=="--demo")||args.length>1) fail("start accepts only --demo");
  const entry=existsSync(join(root,"app/index.js"))?join(root,"app/index.js"):join(root,"src/index.ts");
  target=[process.execPath,"run",entry,...(command==="demo"?["--demo"]:args)];
+} else if (command === "setup-slack" || command === "sync-slack") {
+ const script = command === "setup-slack" ? "setup-slack.ts" : "sync-slack-directory.ts";
+ target = [process.execPath, "run", join(root, "scripts", script), ...args];
 } else if(command==="autostart") {
  if(args.length!==1||!["install","uninstall"].includes(args[0])) fail("autostart requires install or uninstall");
  const platform=process.platform==="darwin"?"macos":process.platform==="linux"?"linux":fail("Autostart supports macOS and Linux only.");

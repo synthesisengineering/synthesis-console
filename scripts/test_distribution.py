@@ -124,7 +124,8 @@ def test_package_is_inert_with_bundled_dependencies(distribution):
 
 def test_packaged_slack_commands_and_local_guide_work_in_an_empty_home(distribution, tmp_path):
     root, record = distribution
-    package = root / "npm"
+    extracted = tmp_path / "extracted"
+    extracted.mkdir()
     home = tmp_path / "home"
     env = environment(home)
     env["BUN_RUNTIME_TRANSPILER_CACHE_PATH"] = "0"
@@ -133,6 +134,8 @@ def test_packaged_slack_commands_and_local_guide_work_in_an_empty_home(distribut
     settings.write_text("this fixture intentionally has no source configuration\n")
     with tarfile.open(root / record["archive"]["file"]) as tar:
         names = {"/".join(name.split("/")[1:]) for name in tar.getnames()}
+        tar.extractall(extracted, filter="data")
+    package = extracted / ("synthesis-console-" + record["version"])
     assert {"scripts/setup-slack.ts", "scripts/sync-slack-directory.ts", "docs/slack-integration.md"} <= names
     guide = (package / "docs/slack-integration.md").read_text()
     for command, flag in (("setup-slack", "--no-sync"), ("sync-slack", "--users-only")):
@@ -210,7 +213,7 @@ def test_actual_consumers_help_status_and_retired_commands(
         subprocess.run(command, env=env, capture_output=True, check=True)
         binary = prefix / "bin/synthesis-console"
         package = binary.resolve().parent.parent
-    for args in [["--version"], ["--help"], ["autostart", "status"]]:
+    for args in [["--version"], ["--help"], ["autostart", "status"], ["setup-slack", "--help"], ["sync-slack", "--help"]]:
         r = subprocess.run(
             [str(binary), *args], cwd=home, env=env, capture_output=True, text=True
         )

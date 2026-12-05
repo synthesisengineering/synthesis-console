@@ -158,7 +158,7 @@ The cockpit is opt-in via heuristic — plans with no recognizable section struc
 - **Direct Slack send.** With a user OAuth token (`xoxp-...`) configured, drafts gain a Send-to-Slack button. Click opens a confirmation modal with target preview, mentions summary, and full body. Confirm and the message goes via `chat.postMessage` as you, with the file annotated `**Sent:**` and the body strikethrough'd on reload.
 - **Per-source Slack credentials.** The console uses the source’s configured environment variable first. On macOS it can read the source’s Keychain item when you confirm a send or run directory sync. Linux uses the environment variable.
 
-Setup: `SLACK_USER_TOKEN_RAJIV='xoxp-...' bun run setup-slack <source-name>` does it all in one shot. See [`docs/slack-integration.md`](docs/slack-integration.md) for full details.
+Export the source’s configured environment variable, then run `synthesis-console setup-slack <source-name>`. To refresh its users and channels, run `synthesis-console sync-slack <source-name>`. Both commands have a `--help` option. [Slack setup guide](docs/slack-integration.md)
 
 ## Installation and first use
 

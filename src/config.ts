@@ -3,7 +3,9 @@ import type { Dirent } from "fs";
 import { join, dirname, basename } from "path";
 import { homedir, userInfo } from "os";
 import { spawnSync } from "node:child_process";
+import { slackSetupPending } from "./slack-setup-state.js";
 import * as yaml from "js-yaml";
+export { slackSetupPending };
 
 export interface SlackConfig {
   /** Workspace subdomain, e.g. "rajivpant.slack.com". Used to build https permalinks. */
@@ -226,6 +228,7 @@ export function sourceWorkspace(src: Source): string {
 export interface SlackTokenRuntime {
   platform: NodeJS.Platform;
   env: NodeJS.ProcessEnv;
+  setupPending?(source: string): boolean;
   account(): string;
   run(command: "/usr/bin/security", args: string[]): { status: number | null; stdout: string | null };
 }
@@ -233,6 +236,7 @@ export interface SlackTokenRuntime {
 const slackRuntime: SlackTokenRuntime = {
   platform: process.platform,
   env: process.env,
+  setupPending: slackSetupPending,
   account: () => userInfo().username,
   run: (command, args) => spawnSync(command, args, {
     encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, maxBuffer: 16384,
@@ -252,7 +256,7 @@ export function slackTokenConfigured(src: Source, runtime: SlackTokenRuntime = s
 /** An explicit Slack operation resolves one source's credential for this call. */
 export function getSlackToken(src: Source, runtime: SlackTokenRuntime = slackRuntime): string | undefined {
   const name = src.slack?.user_token_env;
-  if (src.demo || !src.name || !name) return undefined;
+  if (src.demo || !src.name || !name || runtime.setupPending?.(src.name)) return undefined;
   const configured = Object.hasOwn(runtime.env, name) ? runtime.env[name] : undefined;
   if (configured) return configured;
   if (runtime.platform !== "darwin") return undefined;
