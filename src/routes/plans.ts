@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from "fs";
 import { join } from "path";
 import type { ConsoleConfig, SlackTokenRuntime, Source } from "../config.js";
-import { getPlansPath, findSource, getSlackToken, slackTokenConfigured, displayName } from "../config.js";
+import { currentSlackSource, getPlansPath, findSource, getSlackToken, slackTokenConfigured, displayName } from "../config.js";
 import { readAndRenderPlanMarkdown, readAndRenderPlanForCockpit } from "../parsers/markdown.js";
 import { replaceDraftBody, findDraftBlocks, markDraftAsSent, markDraftAsSkipped, unmarkDraftAsSkipped } from "../parsers/draft-blocks.js";
 import { recordDecision, reopenDecision, markTaskDone, unmarkTaskDone } from "../parsers/plan-mutations.js";
@@ -40,6 +40,8 @@ function withinDays(planDate: string, refDate: string, n: number): boolean {
   const oneDay = 86_400_000;
   return diffMs / oneDay <= n;
 }
+
+const slackSourceUnavailable = "Check the source configuration and finish any setup in progress, then reload.";
 
 export function planRoutes(config: ConsoleConfig, credentials?: SlackTokenRuntime) {
   const app = new Hono();
@@ -132,14 +134,14 @@ export function planRoutes(config: ConsoleConfig, credentials?: SlackTokenRuntim
       return notFound(c, config, active, "Not found.");
     }
 
-    const src = findSource(config.sources, sourceName);
-    if (!src) return notFound(c, config, active, `Source "${escapeHtml(sourceName)}" not found.`);
+    const selected = findSource(config.sources, sourceName);
+    if (!selected) return notFound(c, config, active, `Source "${escapeHtml(sourceName)}" not found.`);
 
-    if (!isSourceActive(c, config, src.name)) {
+    if (!isSourceActive(c, config, selected.name)) {
       return c.html(
         layout({
           title: "Source not active",
-          content: sourceGateView({ sourceName: src.name, currentPath: c.req.path, activeNames: active.map((s) => s.name) }),
+          content: sourceGateView({ sourceName: selected.name, currentPath: c.req.path, activeNames: active.map((s) => s.name) }),
           sources: config.sources,
           activeSourceNames: active.map((s) => s.name),
           demoMode: config.demoMode,
@@ -148,6 +150,15 @@ export function planRoutes(config: ConsoleConfig, credentials?: SlackTokenRuntim
       );
     }
 
+    const src = currentSlackSource(selected, credentials);
+    if (!src) {
+      return c.html(layout({
+        title: "Workspace unavailable",
+        content: `<h1>Workspace unavailable</h1><p>${slackSourceUnavailable}</p>`,
+        sources: config.sources, activeSourceNames: active.map(source => source.name),
+        currentPath: c.req.path, demoMode: config.demoMode,
+      }), 503);
+    }
     const plansDir = getPlansPath(src);
     if (!plansDir) {
       return notFound(c, config, active, `Source "${escapeHtml(sourceName)}" does not provide daily plans.`);
@@ -386,9 +397,11 @@ export function planRoutes(config: ConsoleConfig, credentials?: SlackTokenRuntim
     if (!Number.isInteger(idx) || idx < 0 || idx > 999) {
       return c.json({ ok: false, error: "Invalid draft index." }, 400);
     }
-    const src = findSource(config.sources, sourceName);
-    if (!src) return c.json({ ok: false, error: "Source not found." }, 404);
-    if (src.demo) return c.json({ ok: false, error: "Demo data is read-only." }, 403);
+    const selected = findSource(config.sources, sourceName);
+    if (!selected) return c.json({ ok: false, error: "Source not found." }, 404);
+    if (selected.demo) return c.json({ ok: false, error: "Demo data is read-only." }, 403);
+    const src = currentSlackSource(selected, credentials);
+    if (!src) return c.json({ ok: false, error: slackSourceUnavailable }, 503);
 
     const plansDir = getPlansPath(src);
     if (!plansDir) return c.json({ ok: false, error: "No plans dir." }, 404);
@@ -426,9 +439,11 @@ export function planRoutes(config: ConsoleConfig, credentials?: SlackTokenRuntim
       return c.json({ ok: false, error: "Invalid draft index." }, 400);
     }
 
-    const src = findSource(config.sources, sourceName);
-    if (!src) return c.json({ ok: false, error: "Source not found." }, 404);
-    if (src.demo) return c.json({ ok: false, error: "Demo data is read-only." }, 403);
+    const selected = findSource(config.sources, sourceName);
+    if (!selected) return c.json({ ok: false, error: "Source not found." }, 404);
+    if (selected.demo) return c.json({ ok: false, error: "Demo data is read-only." }, 403);
+    const src = currentSlackSource(selected, credentials);
+    if (!src) return c.json({ ok: false, error: slackSourceUnavailable }, 503);
 
     const unavailable = () => c.json({ ok: false, error: "No Slack credential is available for this source. Check its configured environment variable or its macOS Keychain item." }, 403);
     if (!slackTokenConfigured(src, credentials)) return unavailable();

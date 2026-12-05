@@ -181,7 +181,7 @@ synthesis-console setup-slack personal
 
 On macOS, setup updates the same source and account in the Keychain. A console using on-demand lookup reads the new item on its next Slack operation. A console started with an explicit environment value continues to use that value until you restart it with the updated environment.
 
-While setup applies a change, authenticated operations report that the selected source’s credential is unavailable. Other sources remain available. A failed credential replacement restores the prior workspace details. If setup is interrupted, run it again for the same source with the intended credential. Its private recovery record stays beside the configuration until setup succeeds.
+While setup applies a change, the selected source’s plan page and draft preview ask you to reload. Its authenticated operations report that the credential is unavailable. Other sources remain available. Once setup finishes, reloading the plan shows links for the committed workspace. A failed credential replacement restores the prior workspace details and links. If setup is interrupted, run it again for the same source with the intended credential. Its private recovery record stays beside the configuration until setup succeeds.
 
 The directory files (`slack-users.yaml`, `slack-channels.yaml`) are also re-fetched as the final step in case the token's scope changed or you reinstalled to a different workspace. If you only want to rotate the token without re-syncing, pass `--no-sync`.
 

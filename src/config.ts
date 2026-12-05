@@ -1,8 +1,9 @@
-import { readFileSync, existsSync, readdirSync, statSync } from "fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readdirSync, statSync } from "fs";
 import type { Dirent } from "fs";
 import { join, dirname, basename } from "path";
 import { homedir, userInfo } from "os";
 import { spawnSync } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import { slackSetupPending } from "./slack-setup-state.js";
 import * as yaml from "js-yaml";
 export { slackSetupPending };
@@ -66,6 +67,7 @@ export interface ConsoleConfig {
 }
 
 const CONFIG_PATH = join(homedir(), ".synthesis", "console.yaml");
+const fileSources = new WeakMap<Source, string | null>();
 const DEFAULT_PORT = 5555;
 const BUILTIN_DEMO_NAME = "demo";
 
@@ -198,7 +200,7 @@ function normalizeSource(raw: Record<string, unknown>): Source {
     };
   }
 
-  return {
+  const source: Source = {
     name: raw.name,
     display_name: typeof raw.display_name === "string" ? raw.display_name : undefined,
     root: expandTilde(raw.root),
@@ -213,6 +215,8 @@ function normalizeSource(raw: Record<string, unknown>): Source {
     demo: raw.demo === true,
     slack,
   };
+  fileSources.set(source, null);
+  return source;
 }
 
 /**
@@ -247,6 +251,37 @@ export function slackKeychainService(sourceName: string): string {
   return `synthesis-console-slack-${sourceName}`;
 }
 
+/** Select one committed source without consulting its credential or restarting the server. */
+export function currentSlackSource(src: Source, runtime: SlackTokenRuntime = slackRuntime): Source | undefined {
+  const fromFile = fileSources.has(src);
+  if (src.demo && !fromFile) return src;
+  const pending = fromFile ? slackSetupPending : runtime.setupPending;
+  let fd: number | undefined;
+  try {
+    if (pending?.(src.name)) return undefined;
+    if (!fromFile) return src;
+    fd = openSync(CONFIG_PATH, "r");
+    const opened = fstatSync(fd, { bigint: true });
+    if (!opened.isFile()) return undefined;
+    const document = yaml.load(readFileSync(fd, "utf8")) as {sources?: unknown[]};
+    if (!Array.isArray(document?.sources)) return undefined;
+    const matching = document.sources.filter((row): row is Record<string, unknown> =>
+      !!row && typeof row === "object" && "name" in row && row.name === src.name);
+    if (matching.length !== 1) return undefined;
+    const current = normalizeSource(matching[0]);
+    if (current.root !== src.root || current.demo !== src.demo || pending?.(src.name)) return undefined;
+    // A rollback also replaces the file. An open descriptor rules out inode reuse while we check it.
+    const published = statSync(CONFIG_PATH, { bigint: true });
+    if (opened.ino !== published.ino || opened.dev !== published.dev || opened.ctimeNs !== published.ctimeNs) return undefined;
+    fileSources.set(current, `${opened.dev}:${opened.ino}:${opened.ctimeNs}`);
+    return current;
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 /** Page rendering and confirmation previews need only the configured source and platform. */
 export function slackTokenConfigured(src: Source, runtime: SlackTokenRuntime = slackRuntime): boolean {
   const name = src.slack?.user_token_env;
@@ -256,7 +291,25 @@ export function slackTokenConfigured(src: Source, runtime: SlackTokenRuntime = s
 /** An explicit Slack operation resolves one source's credential for this call. */
 export function getSlackToken(src: Source, runtime: SlackTokenRuntime = slackRuntime): string | undefined {
   const name = src.slack?.user_token_env;
-  if (src.demo || !src.name || !name || runtime.setupPending?.(src.name)) return undefined;
+  if (src.demo || !src.name || !name) return undefined;
+  const matches = (current: Source | undefined): current is Source =>
+    !!current && current.plans_dir === src.plans_dir && isDeepStrictEqual(current.slack, src.slack);
+  let before = currentSlackSource(src, runtime);
+  if (!matches(before)) return undefined;
+  // Discard a read that spans a config replacement. One retry keeps a peer edit from
+  // interrupting this source; sustained changes leave the result unverified.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const token = readSourceToken(name, src.name, runtime);
+    if (!token) return undefined;
+    const after = currentSlackSource(src, runtime);
+    if (!matches(after)) return undefined;
+    if (fileSources.get(before) === fileSources.get(after)) return token;
+    before = after;
+  }
+  return undefined;
+}
+
+function readSourceToken(name: string, sourceName: string, runtime: SlackTokenRuntime): string | undefined {
   const configured = Object.hasOwn(runtime.env, name) ? runtime.env[name] : undefined;
   if (configured) return configured;
   if (runtime.platform !== "darwin") return undefined;
@@ -264,7 +317,7 @@ export function getSlackToken(src: Source, runtime: SlackTokenRuntime = slackRun
     const account = runtime.account();
     if (!account) return undefined;
     const result = runtime.run("/usr/bin/security", [
-      "find-generic-password", "-a", account, "-s", slackKeychainService(src.name), "-w",
+      "find-generic-password", "-a", account, "-s", slackKeychainService(sourceName), "-w",
     ]);
     return result.status === 0 ? result.stdout?.trim() || undefined : undefined;
   } catch {
