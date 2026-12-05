@@ -108,7 +108,8 @@ def test_package_is_inert_with_bundled_dependencies(distribution):
     root, record = distribution
     metadata = json.loads((root / "npm/package.json").read_text())
     assert metadata["name"] == "@synthesiswork/console"
-    assert not metadata.get("scripts") and not metadata.get("dependencies")
+    assert set(metadata.get("scripts", {})) == {"setup-slack", "sync-slack"}
+    assert not metadata.get("dependencies")
     assert (root / "npm/app/index.js").is_file()
     assert (root / "npm/scripts/install-autostart-macos.sh").is_file()
     assert not (root / "npm/scripts/launch.sh").exists()
@@ -119,6 +120,29 @@ def test_package_is_inert_with_bundled_dependencies(distribution):
     assert "core_release" not in record and "python_dependency" not in record
     assert record["archive"]["sha256"] in (root / "synthesis-console.rb").read_text()
     assert record["archive"]["sha256"] in (root / "install.sh").read_text()
+
+
+def test_packaged_slack_commands_and_local_guide_work_in_an_empty_home(distribution, tmp_path):
+    root, record = distribution
+    package = root / "npm"
+    home = tmp_path / "home"
+    env = environment(home)
+    env["BUN_RUNTIME_TRANSPILER_CACHE_PATH"] = "0"
+    settings = home / ".synthesis/console.yaml"
+    settings.parent.mkdir()
+    settings.write_text("this fixture intentionally has no source configuration\n")
+    with tarfile.open(root / record["archive"]["file"]) as tar:
+        names = {"/".join(name.split("/")[1:]) for name in tar.getnames()}
+    assert {"scripts/setup-slack.ts", "scripts/sync-slack-directory.ts", "docs/slack-integration.md"} <= names
+    guide = (package / "docs/slack-integration.md").read_text()
+    for command, flag in (("setup-slack", "--no-sync"), ("sync-slack", "--users-only")):
+        assert "synthesis-console " + command in guide
+        for args, cwd in (([package / "bin/synthesis-console", command, "--help"], home),
+                          (["bun", "run", command, "--help"], package)):
+            result = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, timeout=8)
+            assert result.returncode == 0, result.stderr
+            assert flag in result.stdout and "<source-name>" in result.stdout
+    assert settings.read_text() == "this fixture intentionally has no source configuration\n"
 
 
 def test_homebrew_uses_the_official_bun_formula_and_runtime(distribution):
