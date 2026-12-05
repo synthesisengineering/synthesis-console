@@ -110,6 +110,8 @@ def test_package_is_inert_with_bundled_dependencies(distribution):
     assert metadata["name"] == "@synthesiswork/console"
     assert not metadata.get("scripts") and not metadata.get("dependencies")
     assert (root / "npm/app/index.js").is_file()
+    assert (root / "npm/scripts/install-autostart-macos.sh").is_file()
+    assert not (root / "npm/scripts/launch.sh").exists()
     # The package carries no synthesis runtime of its own: v5 is installed by
     # the synthesis-skills plugin in each harness.
     for absent in ("synthesis-core", "core-files.json", "packages/python", "app/autopilot-supervisor.js"):
@@ -470,6 +472,9 @@ def test_packaged_autostart_requires_owned_unit_before_manager_calls(
 
     if sys.platform == "darwin":
         target = home / "Library/LaunchAgents/org.synthesisengineering.console.plist"
+        stable_bun = home / ".bun/bin/bun"
+        stable_bun.parent.mkdir(parents=True)
+        stable_bun.symlink_to(shutil.which("bun"))
         executable(
             "launchctl",
             'echo "$*" >> "$HOME/manager.log"\ncase "$1" in\nmanageruid) id -u;;\nmanagername) echo Aqua;;\nlist) printf "PID\\tStatus\\tLabel\\n"; test ! -f "$HOME/loaded" || printf "4321\\t0\\torg.synthesisengineering.console\\n";;\nprint) test -f "$HOME/loaded" && { echo " state = running"; exit 0; }; exit 1;;\nbootstrap) touch "$HOME/loaded";;\nbootout) rm -f "$HOME/loaded";;\nesac\nexit 0\n',

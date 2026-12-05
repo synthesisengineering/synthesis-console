@@ -1,8 +1,8 @@
 import { Hono, type Context } from "hono";
 import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from "fs";
 import { join } from "path";
-import type { ConsoleConfig, Source } from "../config.js";
-import { getPlansPath, findSource, getSlackToken, displayName } from "../config.js";
+import type { ConsoleConfig, SlackTokenRuntime, Source } from "../config.js";
+import { getPlansPath, findSource, getSlackToken, slackTokenConfigured, displayName } from "../config.js";
 import { readAndRenderPlanMarkdown, readAndRenderPlanForCockpit } from "../parsers/markdown.js";
 import { replaceDraftBody, findDraftBlocks, markDraftAsSent, markDraftAsSkipped, unmarkDraftAsSkipped } from "../parsers/draft-blocks.js";
 import { recordDecision, reopenDecision, markTaskDone, unmarkTaskDone } from "../parsers/plan-mutations.js";
@@ -41,7 +41,7 @@ function withinDays(planDate: string, refDate: string, n: number): boolean {
   return diffMs / oneDay <= n;
 }
 
-export function planRoutes(config: ConsoleConfig) {
+export function planRoutes(config: ConsoleConfig, credentials?: SlackTokenRuntime) {
   const app = new Hono();
 
   app.get("/plans", (c) => {
@@ -155,7 +155,7 @@ export function planRoutes(config: ConsoleConfig) {
 
     const filePath = join(plansDir, `${date}.md`);
     const directory = loadSlackDirectory(src);
-    const slackEnabled = !src.demo && !!getSlackToken(src);
+    const slackEnabled = slackTokenConfigured(src, credentials);
     const slackCfg = src.slack
       ? { workspace_url: src.slack.workspace_url, team_id: src.slack.team_id }
       : undefined;
@@ -411,13 +411,11 @@ export function planRoutes(config: ConsoleConfig) {
       bodyResolved: resolvedText,
       mentions,
       sendToText: draft.sendToText || null,
-      tokenConfigured: !!getSlackToken(src),
+      tokenConfigured: slackTokenConfigured(src, credentials),
     });
   });
 
-  // Direct Slack send via Web API. Uses the user OAuth token from the env var
-  // declared in source.slack.user_token_env. On success: records a `**Sent:**`
-  // marker after the draft body so the page reload shows the sent state.
+  // Resolve the configured source's token after confirmation and draft validation.
   app.post("/plans/:source/:date/draft/:index/send", async (c) => {
     const sourceName = sanitizePathSegment(c.req.param("source"));
     const date = sanitizePathSegment(c.req.param("date"));
@@ -432,17 +430,8 @@ export function planRoutes(config: ConsoleConfig) {
     if (!src) return c.json({ ok: false, error: "Source not found." }, 404);
     if (src.demo) return c.json({ ok: false, error: "Demo data is read-only." }, 403);
 
-    const token = getSlackToken(src);
-    if (!token) {
-      return c.json(
-        {
-          ok: false,
-          error:
-            "Slack send is not configured for this source. Set the env var named in source.slack.user_token_env to a user OAuth token (xoxp-...) and reload.",
-        },
-        403
-      );
-    }
+    const unavailable = () => c.json({ ok: false, error: "No Slack credential is available for this source. Check its configured environment variable or its macOS Keychain item." }, 403);
+    if (!slackTokenConfigured(src, credentials)) return unavailable();
 
     const plansDir = getPlansPath(src);
     if (!plansDir) return c.json({ ok: false, error: "No plans dir." }, 404);
@@ -484,6 +473,8 @@ export function planRoutes(config: ConsoleConfig) {
       );
     }
 
+    const token = getSlackToken(src, credentials);
+    if (!token) return unavailable();
     const sendResult = await postSlackMessage(token, target, text);
     if (!sendResult.ok) {
       return c.json({ ok: false, error: `Slack: ${sendResult.error}` }, 502);

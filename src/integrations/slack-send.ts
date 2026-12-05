@@ -1,8 +1,8 @@
 /**
  * Direct Slack send via the Web API.
  *
- * This module makes Web API requests using a user OAuth token (xoxp-...) read
- * from a per-source environment variable. The token belongs to the user
+ * This module makes Web API requests using the user OAuth token supplied
+ * for the confirmed source. The token belongs to the user
  * configuring the console; the messages it sends appear in Slack as if the
  * user had typed them directly. There is no third-party tag, no "Sent via"
  * attribution, and no MCP intermediary — synthesis-console talks directly to

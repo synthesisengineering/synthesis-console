@@ -15,7 +15,14 @@ shopt -u patsub_replacement 2>/dev/null || true
 LABEL="org.synthesisengineering.console"
 PLIST_PATH="${HOME}/Library/LaunchAgents/${LABEL}.plist"
 LOG_DIR="${HOME}/Library/Logs/synthesis-console"
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+BREW_PREFIX=""
+case "${REPO_ROOT}" in
+  */Cellar/synthesis-console/*/libexec)
+    BREW_PREFIX="${REPO_ROOT%/Cellar/synthesis-console/*}"
+    REPO_ROOT="${BREW_PREFIX}/opt/synthesis-console/libexec"
+    ;;
+esac
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "Error: This script is for macOS. For Linux, use install-autostart-linux.sh." >&2
@@ -23,13 +30,11 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 find_bun() {
-  if command -v bun >/dev/null 2>&1; then
-    command -v bun
-    return 0
-  fi
-  for candidate in "${HOME}/.bun/bin/bun" "/opt/homebrew/bin/bun" "/usr/local/bin/bun"; do
-    if [[ -x "${candidate}" ]]; then
-      echo "${candidate}"
+  local candidate
+  for candidate in "${BREW_PREFIX:+${BREW_PREFIX}/opt/bun/bin/bun}" "${HOME}/.bun/bin/bun" \
+      "/opt/homebrew/opt/bun/bin/bun" "/usr/local/opt/bun/bin/bun"; do
+    if [[ -f "${candidate}" && -x "${candidate}" ]]; then
+      printf '%s\n' "${candidate}"
       return 0
     fi
   done
@@ -38,11 +43,9 @@ find_bun() {
 
 BUN_BIN="$(find_bun || true)"
 if [[ -z "${BUN_BIN}" ]]; then
-  echo "Error: Could not find 'bun' executable." >&2
-  echo "Install Bun first: curl -fsSL https://bun.sh/install | bash" >&2
+  echo "Bun is required at its Homebrew opt path or in ~/.bun/bin." >&2
   exit 1
 fi
-
 
 if [[ ! -d "${REPO_ROOT}/node_modules" && ! -f "${REPO_ROOT}/app/index.js" ]]; then
   echo "Error: Dependencies not installed. Run 'bun install' in ${REPO_ROOT} first." >&2
@@ -71,9 +74,6 @@ for name in SYNTHESIS_HOME SYNTHESIS_PYTHON_BIN; do
   fi
 done
 
-LAUNCH_WRAPPER="${REPO_ROOT}/scripts/launch.sh"
-
-LAUNCH_WRAPPER_XML="$(xml_escape "${LAUNCH_WRAPPER}")"
 REPO_ROOT_XML="$(xml_escape "${REPO_ROOT}")"
 STDOUT_PATH_XML="$(xml_escape "${LOG_DIR}/stdout.log")"
 STDERR_PATH_XML="$(xml_escape "${LOG_DIR}/stderr.log")"
@@ -89,7 +89,10 @@ cat > "${PLIST_PATH}" <<PLIST
     <string>${LABEL}</string>
     <key>ProgramArguments</key>
     <array>
-        <string>${LAUNCH_WRAPPER_XML}</string>
+        <string>${BUN_BIN_XML}</string>
+        <string>run</string>
+        <string>scripts/console-cli.ts</string>
+        <string>start</string>
     </array>
     <key>WorkingDirectory</key>
     <string>${REPO_ROOT_XML}</string>
@@ -112,8 +115,6 @@ cat > "${PLIST_PATH}" <<PLIST
     <dict>
         <key>PATH</key>
         <string>${SERVICE_PATH_XML}</string>
-        <key>BUN_BIN</key>
-        <string>${BUN_BIN_XML}</string>
         <key>PYTHONDONTWRITEBYTECODE</key>
         <string>1</string>
 ${OVERRIDES_XML}    </dict>

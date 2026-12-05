@@ -33,11 +33,10 @@ Replace `SLACK_USER_TOKEN_RAJIV` with whatever you put in `source.slack.user_tok
 
 1. Calls `auth.test` to validate the token and read the workspace URL + team ID
 2. Writes `workspace_url` and `team_id` into the source's `slack:` block in `~/.synthesis/console.yaml`
-3. Adds (or replaces) the `export` line in `~/.zshrc` so the env var persists across shells
-4. Adds the env var to the autostart LaunchAgent plist via PlistBuddy and reloads it so the running console picks it up
-5. Runs `sync-slack-directory` to populate `slack-users.yaml` and `slack-channels.yaml` from the workspace
+3. On macOS, stores the token in the current account’s Keychain under this source’s service name. Unless you pass `--no-zshrc`, setup also adds or updates a shell export that reads the item when an interactive shell starts.
+4. Runs `sync-slack-directory` to populate the workspace’s user and channel files. Pass `--no-sync` to skip this step.
 
-Pass any of `--no-zshrc`, `--no-plist`, `--no-sync` to skip individual steps. By default everything runs.
+On Linux, supply the source’s configured environment variable to the console process.
 
 After it finishes, visit http://localhost:5555/plans — drafts should render mention pills, the Send-to-Slack button should appear, and Open-in-Slack links should land on the right channel.
 
@@ -158,20 +157,13 @@ You need a **user** OAuth token (`xoxp-...`), not a bot token (`xoxb-...`). Bot 
 
 ### Store the token
 
-The token is the most sensitive thing in this setup. The recommended path is to run `setup-slack` (described in Quick start above), which writes the token to the macOS Keychain and configures everything that needs to read it from there. The token never lands on disk in cleartext.
+The source’s `slack.user_token_env` names its environment variable. A nonempty value takes precedence on every platform. On macOS, a confirmed send or explicit directory sync can also read the current account’s Keychain item named `synthesis-console-slack-<source>`. The console uses that value for the requested operation. Linux reads the configured environment variable.
 
-What `setup-slack` does for token storage:
-
-1. **macOS Keychain** — token is stored under service name `synthesis-console-slack-<source>` (e.g. `synthesis-console-slack-personal`) with your username as the account. Encrypted at rest by the OS; not indexed by Spotlight; not included in Time Machine backups.
-2. **`~/.synthesis/keychain-tokens.txt`** — a manifest mapping the Keychain service to the env-var name the console expects (`<service>:<env-var-name>`). The autostart wrapper reads this to know which tokens to fetch.
-3. **`~/.zshrc`** — adds an `export` line that fetches the token from the Keychain at shell init via `security find-generic-password`. The literal token is NOT written to zshrc, only the command that reads it. So zshrc stays safe to back up, index, and share.
-4. **LaunchAgent plist** — `setup-slack` updates the plist to invoke `scripts/launch.sh` (a wrapper that reads tokens from the Keychain at launch and exec's bun) instead of bun directly. No tokens land in the plist's `EnvironmentVariables`.
-
-Manual setup (only needed if you can't or don't want to use `setup-slack`): pre-load the env var in your shell before running the console (`SLACK_USER_TOKEN_RAJIV='xoxp-...' bun run dev`). The console reads the env var at request time.
+The macOS setup command stores the item and can add a Keychain-backed export to `~/.zshrc` for interactive tools. Pass `--no-zshrc` to use the console’s on-demand lookup without adding a shell export.
 
 ### Verify
 
-Visit any plan with a draft. If the token is configured correctly, the draft action bar shows a **Send to Slack** button next to Copy / Edit / Open in Slack.
+Open a plan with a sendable draft. The **Send to Slack** button and its preview reflect the source configuration. On Linux, the preview checks whether the variable exists. A confirmed send reports a missing credential when the variable is empty and the platform has no available Keychain item.
 
 ### Rotate the token
 
@@ -187,10 +179,7 @@ To rotate without breaking the running console, re-run setup-slack with the new 
 SLACK_USER_TOKEN_RAJIV='xoxp-NEW...' bun run setup-slack personal
 ```
 
-That single command updates all three persistence locations idempotently:
-- `~/.zshrc` — replaces the existing `export SLACK_USER_TOKEN_RAJIV=...` line in place; appends a new one if it wasn't there.
-- `~/Library/LaunchAgents/org.synthesisengineering.console.plist` — `EnvironmentVariables:SLACK_USER_TOKEN_RAJIV` is updated via PlistBuddy `Set` (not `Add`), so the autostart picks up the new token on reload.
-- The LaunchAgent reload is automatic; the running console reads the env var per-request, so the new token takes effect on the next page load with no manual restart.
+On macOS, setup updates the same source and account in the Keychain. A console using on-demand lookup reads the new item on its next Slack operation. A console started with an explicit environment value continues to use that value until you restart it with the updated environment.
 
 The directory files (`slack-users.yaml`, `slack-channels.yaml`) are also re-fetched as the final step in case the token's scope changed or you reinstalled to a different workspace. If you only want to rotate the token without re-syncing, pass `--no-sync`.
 
@@ -292,7 +281,7 @@ The marker is idempotent — the send endpoint refuses to re-send a draft that's
 
 ## Security
 
-- **Token storage:** macOS Keychain only (encrypted at rest by the OS; not Spotlight-indexed; not in Time Machine). zshrc holds a `security find-generic-password` command, not the token. The LaunchAgent plist invokes `scripts/launch.sh` which reads from the Keychain at launch — no token in the plist either. The console reads the env var per-request, so rotating the token via `setup-slack` takes effect on the next page load without a manual restart.
+- **Token storage.** Environment values have priority. A macOS console without one reads the source’s Keychain item when an authenticated operation needs it. The service runs Bun directly.
 - **Local-only:** the synthesis-console binds to localhost. The send endpoint accepts requests only from the same machine.
 - **Confirmation required:** the send endpoint requires `{"confirmed": true}` in the request body. The browser-side modal shows a preview of the resolved message and the target before enabling the Send button.
 - **Read-only on demo sources:** sources with `demo: true` are blocked from send and edit at both the renderer (no buttons rendered) and the endpoint (HTTP 403).

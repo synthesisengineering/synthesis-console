@@ -73,7 +73,6 @@ def _build(source, output, provenance, environment):
     (package / "scripts").mkdir()
     for filename in (
         "console-cli.ts",
-        "launch.sh",
         "service-ownership.ts",
         "install-autostart-macos.sh",
         "install-autostart-linux.sh",

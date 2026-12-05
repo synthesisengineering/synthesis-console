@@ -1,7 +1,8 @@
 import { readFileSync, existsSync, readdirSync, statSync } from "fs";
 import type { Dirent } from "fs";
 import { join, dirname, basename } from "path";
-import { homedir } from "os";
+import { homedir, userInfo } from "os";
+import { spawnSync } from "node:child_process";
 import * as yaml from "js-yaml";
 
 export interface SlackConfig {
@@ -11,9 +12,8 @@ export interface SlackConfig {
   team_id?: string;
   /**
    * Name of an environment variable holding a Slack user OAuth token (xoxp-...).
-   * The token itself is NEVER stored in the YAML — only the env-var name. When
-   * the env var is unset, send-via-API is disabled and the UI gracefully degrades
-   * to copy + paste-into-Slack.
+   * Only the variable name is stored here. On macOS, an explicit Slack operation can also
+   * read this source's Keychain item under the current operating-system account.
    */
   user_token_env?: string;
   /** Path (relative to source.root) to a YAML file mapping display name → user ID. */
@@ -223,17 +223,49 @@ export function sourceWorkspace(src: Source): string {
   return basename(dirname(src.root));
 }
 
-/**
- * Resolve the Slack user token for a source by reading the env var named in
- * source.slack.user_token_env. Returns undefined if Slack is not configured or
- * the env var is unset. Tokens are intentionally read at request time (not
- * cached) so rotating the env var takes effect on the next request.
- */
-export function getSlackToken(src: Source): string | undefined {
-  const envName = src.slack?.user_token_env;
-  if (!envName) return undefined;
-  const value = process.env[envName];
-  return value && value.length > 0 ? value : undefined;
+export interface SlackTokenRuntime {
+  platform: NodeJS.Platform;
+  env: NodeJS.ProcessEnv;
+  account(): string;
+  run(command: "/usr/bin/security", args: string[]): { status: number | null; stdout: string | null };
+}
+
+const slackRuntime: SlackTokenRuntime = {
+  platform: process.platform,
+  env: process.env,
+  account: () => userInfo().username,
+  run: (command, args) => spawnSync(command, args, {
+    encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, maxBuffer: 16384,
+  }),
+};
+
+export function slackKeychainService(sourceName: string): string {
+  return `synthesis-console-slack-${sourceName}`;
+}
+
+/** Page rendering and confirmation previews need only the configured source and platform. */
+export function slackTokenConfigured(src: Source, runtime: SlackTokenRuntime = slackRuntime): boolean {
+  const name = src.slack?.user_token_env;
+  return !!src.name && !src.demo && !!name && (runtime.platform === "darwin" || Object.hasOwn(runtime.env, name));
+}
+
+/** An explicit Slack operation resolves one source's credential for this call. */
+export function getSlackToken(src: Source, runtime: SlackTokenRuntime = slackRuntime): string | undefined {
+  const name = src.slack?.user_token_env;
+  if (src.demo || !src.name || !name) return undefined;
+  const configured = Object.hasOwn(runtime.env, name) ? runtime.env[name] : undefined;
+  if (configured) return configured;
+  if (runtime.platform !== "darwin") return undefined;
+  try {
+    const account = runtime.account();
+    if (!account) return undefined;
+    const result = runtime.run("/usr/bin/security", [
+      "find-generic-password", "-a", account, "-s", slackKeychainService(src.name), "-w",
+    ]);
+    return result.status === 0 ? result.stdout?.trim() || undefined : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function getSlackUsersPath(src: Source): string | null {

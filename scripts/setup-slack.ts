@@ -4,9 +4,8 @@
  *
  * Reads a user OAuth token (xoxp-...), validates it via auth.test, derives
  * workspace_url and team_id from the response, writes them into the source's
- * slack: block in ~/.synthesis/console.yaml, persists the token in ~/.zshrc
- * and the LaunchAgent plist, reloads the LaunchAgent so autostart picks up
- * the new env var, and finally runs sync-slack-directory to populate the
+ * slack: block in ~/.synthesis/console.yaml, stores its item on macOS,
+ * and runs sync-slack-directory to populate the
  * users/channels YAML files.
  *
  * Usage:
@@ -15,35 +14,17 @@
  *      set it before running, e.g.
  *      SLACK_USER_TOKEN_RAJIV='xoxp-...' bun run scripts/setup-slack.ts personal)
  *
- *   bun run scripts/setup-slack.ts <source-name> --no-zshrc --no-plist
- *     (skip persistence; only update console.yaml + run sync)
+ *   bun run scripts/setup-slack.ts <source-name> --no-zshrc
+ *     (keep the shell profile as supplied)
  */
-import { readFileSync, writeFileSync, existsSync, appendFileSync, mkdirSync } from "fs";
+import { readFileSync, writeFileSync, existsSync, appendFileSync } from "fs";
 import { homedir, userInfo } from "os";
-import { dirname, join } from "path";
+import { join } from "path";
 import { spawnSync } from "child_process";
-import { loadConfig, findSource, getSlackToken } from "../src/config.js";
+import { loadConfig, findSource, slackKeychainService } from "../src/config.js";
 
 const ZSHRC = join(homedir(), ".zshrc");
 const CONSOLE_YAML = join(homedir(), ".synthesis", "console.yaml");
-const KEYCHAIN_MANIFEST = join(homedir(), ".synthesis", "keychain-tokens.txt");
-const LAUNCH_AGENT_PLIST = join(
-  homedir(),
-  "Library",
-  "LaunchAgents",
-  "org.synthesisengineering.console.plist"
-);
-
-/**
- * Keychain service name for a given source. Convention:
- *   synthesis-console-slack-<source-name>
- * The wrapper script (scripts/launch.sh) reads this naming pattern from
- * the manifest at KEYCHAIN_MANIFEST.
- */
-function keychainService(sourceName: string): string {
-  return `synthesis-console-slack-${sourceName}`;
-}
-
 interface AuthTestResponse {
   ok: boolean;
   url?: string;        // e.g. "https://rajivpant.slack.com/"
@@ -187,17 +168,17 @@ function upsertKey(
  * accidentally-shared screenshots can't expose it.
  */
 function storeTokenInKeychain(sourceName: string, token: string): "added" | "updated" {
-  const service = keychainService(sourceName);
+  const service = slackKeychainService(sourceName);
   const account = userInfo().username;
 
   // Check if the item already exists.
   const existed =
-    spawnSync("security", ["find-generic-password", "-a", account, "-s", service], {
+    spawnSync("/usr/bin/security", ["find-generic-password", "-a", account, "-s", service], {
       encoding: "utf-8",
     }).status === 0;
 
   const res = spawnSync(
-    "security",
+    "/usr/bin/security",
     [
       "add-generic-password",
       "-a", account,
@@ -217,62 +198,15 @@ function storeTokenInKeychain(sourceName: string, token: string): "added" | "upd
 }
 
 /**
- * Maintain ~/.synthesis/keychain-tokens.txt — the manifest the LaunchAgent's
- * wrapper script reads. Format: <service-name>:<env-var-name> per line.
- * Idempotent: replaces a stale entry for the same service or appends a new one.
- */
-function ensureKeychainManifestEntry(sourceName: string, envName: string): "added" | "updated" | "already-present" {
-  const dir = dirname(KEYCHAIN_MANIFEST);
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-
-  const service = keychainService(sourceName);
-  const newLine = `${service}:${envName}`;
-
-  let existing = "";
-  if (existsSync(KEYCHAIN_MANIFEST)) existing = readFileSync(KEYCHAIN_MANIFEST, "utf-8");
-
-  const lines = existing.split("\n");
-  let found = false;
-  let changed = false;
-  for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-    if (trimmed.startsWith("#") || trimmed.length === 0) continue;
-    if (trimmed.startsWith(`${service}:`)) {
-      if (trimmed !== newLine) {
-        lines[i] = newLine;
-        changed = true;
-      }
-      found = true;
-      break;
-    }
-  }
-  if (!found) {
-    if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
-    if (lines.length === 0) {
-      lines.push(
-        "# synthesis-console keychain-tokens manifest",
-        "# Format: <keychain-service-name>:<env-var-name>",
-        "# Read by scripts/launch.sh on autostart launch."
-      );
-    }
-    lines.push(newLine);
-    changed = true;
-  }
-  if (!changed && existing.length > 0) return "already-present";
-  writeFileSync(KEYCHAIN_MANIFEST, lines.join("\n") + "\n", "utf-8");
-  return found ? "updated" : "added";
-}
-
-/**
  * Ensure ~/.zshrc has an export line that fetches the token from the Keychain
  * via the security CLI at shell init. The literal token is NEVER written to
  * zshrc — only the security command that reads it. So zshrc remains safe to
  * back up, index, and share (the secret stays encrypted in the Keychain).
  */
 function ensureZshrcExport(sourceName: string, envName: string): "added" | "updated" | "already-present" {
-  const service = keychainService(sourceName);
+  const service = slackKeychainService(sourceName);
   const exportLine =
-    `export ${envName}="$(security find-generic-password -a "$USER" -s "${service}" -w 2>/dev/null)"`;
+    `export ${envName}="$(/usr/bin/security find-generic-password -a "$USER" -s "${service}" -w 2>/dev/null)"`;
   let existing = "";
   if (existsSync(ZSHRC)) existing = readFileSync(ZSHRC, "utf-8");
 
@@ -290,63 +224,6 @@ function ensureZshrcExport(sourceName: string, envName: string): "added" | "upda
   return "added";
 }
 
-/**
- * Ensure the LaunchAgent plist invokes scripts/launch.sh (the Keychain-aware
- * wrapper) instead of bun directly, and that any stale token from earlier
- * versions has been removed from EnvironmentVariables.
- */
-function ensurePlistWrapper(consoleRepoPath: string, envNamesToClear: string[]): "no-plist" | "ok" {
-  if (!existsSync(LAUNCH_AGENT_PLIST)) return "no-plist";
-
-  const wrapperPath = join(consoleRepoPath, "scripts", "launch.sh");
-
-  // Replace ProgramArguments to point at the wrapper script.
-  // Use Delete + Add for idempotence.
-  spawnSync(
-    "/usr/libexec/PlistBuddy",
-    ["-c", "Delete :ProgramArguments", LAUNCH_AGENT_PLIST],
-    { encoding: "utf-8" }
-  );
-  const addArgs = spawnSync(
-    "/usr/libexec/PlistBuddy",
-    [
-      "-c", "Add :ProgramArguments array",
-      "-c", `Add :ProgramArguments:0 string ${wrapperPath}`,
-      LAUNCH_AGENT_PLIST,
-    ],
-    { encoding: "utf-8" }
-  );
-  if (addArgs.status !== 0) {
-    throw new Error(`PlistBuddy failed (ProgramArguments): ${addArgs.stderr}`);
-  }
-
-  // Strip any pre-Keychain SLACK_USER_TOKEN_* entries from EnvironmentVariables.
-  for (const name of envNamesToClear) {
-    spawnSync(
-      "/usr/libexec/PlistBuddy",
-      ["-c", `Delete :EnvironmentVariables:${name}`, LAUNCH_AGENT_PLIST],
-      { encoding: "utf-8" }
-    );
-  }
-  return "ok";
-}
-
-function reloadLaunchAgent(): "ok" | "not-loaded" | "error" {
-  const unload = spawnSync(
-    "launchctl",
-    ["unload", LAUNCH_AGENT_PLIST],
-    { encoding: "utf-8" }
-  );
-  if (unload.status !== 0 && !/Could not find/.test(unload.stderr || "")) {
-    // Not loaded is fine; other errors aren't.
-  }
-  const load = spawnSync("launchctl", ["load", LAUNCH_AGENT_PLIST], {
-    encoding: "utf-8",
-  });
-  if (load.status !== 0) return "error";
-  return "ok";
-}
-
 function runSyncSlack(sourceName: string, env: NodeJS.ProcessEnv): boolean {
   const here = new URL("./sync-slack-directory.ts", import.meta.url).pathname;
   const res = spawnSync("bun", ["run", here, sourceName], {
@@ -356,16 +233,37 @@ function runSyncSlack(sourceName: string, env: NodeJS.ProcessEnv): boolean {
   return res.status === 0;
 }
 
+/** Apply the workspace details returned by auth.test and the source's macOS setup choices. */
+export function configureSlackSource(
+  sourceName: string,
+  envName: string,
+  workspace: { workspace_url: string; team_id: string },
+  options: { platform: NodeJS.Platform; skipZshrc: boolean; store(source: string): "added" | "updated" },
+): void {
+  console.log(`Updating ${CONSOLE_YAML}...`);
+  updateConsoleYaml(CONSOLE_YAML, sourceName, workspace);
+  console.log(`  Wrote workspace_url and team_id under sources[${sourceName}].slack.`);
+
+  if (options.platform === "darwin") {
+    console.log("Storing the source's token in the macOS Keychain...");
+    const stored = options.store(sourceName);
+    console.log(`  ${slackKeychainService(sourceName)}: ${stored}.`);
+    if (!options.skipZshrc) {
+      const result = ensureZshrcExport(sourceName, envName);
+      console.log(`  ${envName} shell export: ${result}.`);
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const sourceName = args[0];
   const flags = new Set(args.slice(1));
   const skipZshrc = flags.has("--no-zshrc");
-  const skipPlist = flags.has("--no-plist");
   const skipSync = flags.has("--no-sync");
 
   if (!sourceName) {
-    console.error("Usage: bun run scripts/setup-slack.ts <source-name> [--no-zshrc] [--no-plist] [--no-sync]");
+    console.error("Usage: bun run scripts/setup-slack.ts <source-name> [--no-zshrc] [--no-sync]");
     process.exit(1);
   }
 
@@ -373,6 +271,10 @@ async function main(): Promise<void> {
   const src = findSource(config.sources, sourceName);
   if (!src) {
     console.error(`Source "${sourceName}" not found in ${CONSOLE_YAML}.`);
+    process.exit(1);
+  }
+  if (src.demo) {
+    console.error("Demo sources are read-only.");
     process.exit(1);
   }
   if (!src.slack || !src.slack.user_token_env) {
@@ -413,53 +315,9 @@ async function main(): Promise<void> {
   console.log(`  Authenticated as ${at.user} on ${at.team} (${at.team_id})`);
   console.log(`  Workspace URL: ${workspaceUrl}`);
 
-  console.log(`Updating ${CONSOLE_YAML}...`);
-  updateConsoleYaml(CONSOLE_YAML, sourceName, {
-    workspace_url: workspaceUrl,
-    team_id: at.team_id,
+  configureSlackSource(sourceName, envName, { workspace_url: workspaceUrl, team_id: at.team_id }, {
+    platform: process.platform, skipZshrc, store: (source) => storeTokenInKeychain(source, token),
   });
-  console.log(`  Wrote workspace_url and team_id under sources[${sourceName}].slack.`);
-
-  console.log(`Storing token in macOS Keychain...`);
-  try {
-    const r = storeTokenInKeychain(sourceName, token);
-    console.log(`  ${keychainService(sourceName)}: ${r}.`);
-    const m = ensureKeychainManifestEntry(sourceName, envName);
-    console.log(`  Manifest ${KEYCHAIN_MANIFEST}: ${m}.`);
-  } catch (err) {
-    console.error(`  ${(err as Error).message}`);
-    process.exit(1);
-  }
-
-  if (!skipZshrc) {
-    console.log(`Updating ${ZSHRC}...`);
-    const r = ensureZshrcExport(sourceName, envName);
-    console.log(`  ${envName} export (Keychain-fetched): ${r}.`);
-  } else {
-    console.log(`Skipping ~/.zshrc update (--no-zshrc).`);
-  }
-
-  if (!skipPlist) {
-    console.log(`Updating LaunchAgent plist...`);
-    try {
-      // Determine consoleRepoPath — the directory containing scripts/launch.sh.
-      // setup-slack.ts lives at <repo>/scripts/setup-slack.ts.
-      const consoleRepoPath = join(new URL("..", import.meta.url).pathname);
-      const r = ensurePlistWrapper(consoleRepoPath, [envName]);
-      if (r === "no-plist") {
-        console.log(`  No autostart plist found at ${LAUNCH_AGENT_PLIST}; skipping.`);
-      } else {
-        console.log(`  Plist ProgramArguments now invokes ${join(consoleRepoPath, "scripts", "launch.sh")}; stale ${envName} entry removed if present.`);
-        console.log(`Reloading LaunchAgent...`);
-        const reload = reloadLaunchAgent();
-        console.log(`  ${reload}`);
-      }
-    } catch (err) {
-      console.error(`  ${(err as Error).message}`);
-    }
-  } else {
-    console.log(`Skipping plist update (--no-plist).`);
-  }
 
   if (!skipSync) {
     console.log(`Running sync-slack-directory...`);
@@ -475,7 +333,9 @@ async function main(): Promise<void> {
   console.log(`\nDone. Visit http://localhost:5555/plans to see Slack-aware drafts.`);
 }
 
-main().catch((err) => {
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}
