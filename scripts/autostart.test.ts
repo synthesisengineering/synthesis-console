@@ -26,6 +26,8 @@ function installFixture(platform: "Darwin" | "Linux", overrides: Record<string, 
   const fakeBin = join(home, "bin");
   mkdirSync(fakeBin);
   executable(join(fakeBin, "bun"), "#!/bin/sh\nexit 0\n");
+  mkdirSync(join(home, ".bun", "bin"), { recursive: true });
+  executable(join(home, ".bun", "bin", "bun"), "#!/bin/sh\nexit 0\n");
   executable(join(fakeBin, "uname"), `#!/bin/sh\nprintf '%s\\n' '${platform}'\n`);
   executable(
     join(fakeBin, "launchctl"),

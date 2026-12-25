@@ -158,9 +158,9 @@ The cockpit is opt-in via heuristic — plans with no recognizable section struc
 - **Reliable Open-in-Slack.** With `workspace_url` configured, links use the `https://workspace.slack.com/archives/<channelId>` permalink form (always lands correctly). The bare-name `slack://` scheme is documented as unreliable and only used as last-resort fallback.
 - **Inline edit.** Click Edit on any draft, modify the message in a textarea, click Save (or Cmd/Ctrl+Enter) — change is written back to the source markdown via compare-and-swap. Stale state returns 409 with a "reload and try again" message.
 - **Direct Slack send.** With a user OAuth token (`xoxp-...`) configured, drafts gain a Send-to-Slack button. Click opens a confirmation modal with target preview, mentions summary, and full body. Confirm and the message goes via `chat.postMessage` as you, with the file annotated `**Sent:**` and the body strikethrough'd on reload.
-- **Keychain-backed token storage.** Tokens live in the macOS Keychain (encrypted at rest, not Spotlight-indexed, not in Time Machine). The autostart wrapper script reads tokens from the Keychain at launch — no cleartext token in any plist or shell init file.
+- **Per-source Slack credentials.** The console uses the source’s configured environment variable first. On macOS it can read the source’s Keychain item when you confirm a send or run directory sync. Linux uses the environment variable.
 
-Setup: `SLACK_USER_TOKEN_RAJIV='xoxp-...' bun run setup-slack <source-name>` does it all in one shot. See [`docs/slack-integration.md`](docs/slack-integration.md) for full details.
+Export the source’s configured environment variable, then run `synthesis-console setup-slack <source-name>`. To refresh its users and channels, run `synthesis-console sync-slack <source-name>`. Both commands have a `--help` option. [Slack setup guide](docs/slack-integration.md)
 
 ## Installation and first use
 
@@ -314,7 +314,7 @@ Once you're using the console daily, have it start automatically when you log in
 synthesis-console autostart install
 ```
 
-Writes a LaunchAgent plist to `~/Library/LaunchAgents/org.synthesisengineering.console.plist`, loads it, and starts the server. Logs go to `~/Library/Logs/synthesis-console/`.
+Writes a LaunchAgent plist to `~/Library/LaunchAgents/org.synthesisengineering.console.plist`, loads it, and starts the server. Logs go to `~/Library/Logs/synthesis-console/`. The agent runs Bun directly. Homebrew installations use the stable opt paths for Bun and the console across upgrades.
 
 Uninstall:
 

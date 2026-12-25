@@ -11,8 +11,8 @@
  *   bun run scripts/sync-slack-directory.ts personal --dry-run
  *
  * Prerequisites:
- *   - The source's slack.user_token_env env var is set to a user OAuth token
- *     (xoxp-...) with these scopes:
+ *   - Provide the source's user OAuth token through its configured environment variable
+ *     or its macOS Keychain item. Directory sync needs these scopes:
  *       users:read     — list workspace members
  *       channels:read  — list public channels
  *       groups:read    — list private channels (optional, only if you want them)
@@ -246,8 +246,10 @@ async function main(): Promise<void> {
   const channelsOnly = flags.has("--channels-only");
   const dryRun = flags.has("--dry-run");
 
+  const usage = "Usage: synthesis-console sync-slack <source-name> [--users-only|--channels-only] [--dry-run]";
+  if (sourceName === "--help" || sourceName === "-h") { console.log(usage); return; }
   if (!sourceName) {
-    console.error("Usage: bun run scripts/sync-slack-directory.ts <source-name> [--users-only|--channels-only|--dry-run]");
+    console.error(usage);
     process.exit(1);
   }
 
@@ -265,7 +267,7 @@ async function main(): Promise<void> {
   const token = getSlackToken(src);
   if (!token) {
     console.error(
-      `No Slack token. Set the env var named in source.slack.user_token_env (${src.slack.user_token_env || "<unset>"}).`
+      `No Slack credential is available for "${src.name}". Check its configured environment variable or its macOS Keychain item.`
     );
     process.exit(1);
   }

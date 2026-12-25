@@ -73,7 +73,6 @@ def _build(source, output, provenance, environment):
     (package / "scripts").mkdir()
     for filename in (
         "console-cli.ts",
-        "launch.sh",
         "service-ownership.ts",
         "install-autostart-macos.sh",
         "install-autostart-linux.sh",
@@ -83,6 +82,8 @@ def _build(source, output, provenance, environment):
         shutil.copy2(source / "scripts" / filename, package / "scripts" / filename)
     for name in ("LICENSE", "README.md", "console.yaml.example"):
         shutil.copy2(source / name, package / name)
+    (package / "docs").mkdir()
+    shutil.copy2(source / "docs/slack-integration.md", package / "docs/slack-integration.md")
     dependency_licenses(source, package, metadata)
     published = {
         k: metadata[k]
@@ -100,10 +101,12 @@ def _build(source, output, provenance, environment):
         name="@synthesiswork/console",
         type="module",
         bin={"synthesis-console": "bin/synthesis-console"},
+        scripts={name: metadata["scripts"][name] for name in ("setup-slack", "sync-slack")},
         files=[
             "bin",
             "scripts",
             "app",
+            "docs",
             "public",
             "demo",
             "console.yaml.example",
@@ -143,20 +146,11 @@ def _build(source, output, provenance, environment):
         env=environment,
         check=True,
     )
-    # Bundle the actual service owner and its finite/file-read dependency closure.
-    subprocess.run(
-        [
-            "bun",
-            "build",
-            "scripts/service-ownership.ts",
-            "--target=bun",
-            "--outfile",
-            str(package / "scripts/service-ownership.ts"),
-        ],
-        cwd=source,
-        env=environment,
-        check=True,
-    )
+    for script in ("service-ownership.ts", "setup-slack.ts", "sync-slack-directory.ts"):
+        subprocess.run(
+            ["bun", "build", "scripts/" + script, "--target=bun", "--outfile", str(package / "scripts" / script)],
+            cwd=source, env=environment, check=True,
+        )
     archive = output / ("synthesis-console-" + version + ".tar.gz")
     with (
         archive.open("xb") as stream,
