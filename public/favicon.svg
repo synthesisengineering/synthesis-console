@@ -1,5 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect x="2" y="2" width="60" height="60" rx="12" fill="#1e293b"/>
-  <path d="M14 22 L26 32 L14 42" fill="none" stroke="#38bdf8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <line x1="32" y1="44" x2="50" y2="44" stroke="#e2e8f0" stroke-width="6" stroke-linecap="round"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100" role="img" aria-label="Synthesis Console"><title>Synthesis Console</title><rect x="0" y="0" width="100" height="100" rx="18" fill="#213348"/><path fill="#83CFF7" fill-rule="evenodd" d="M15 33V20H85V33Z"/><path fill="#FFF8E9" fill-rule="evenodd" d="M15 41H85V82H15ZM23 52L31 44L49 62L31 80L23 72L33 62ZM50 65v10h22v-10Z"/></svg>
