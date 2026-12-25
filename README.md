@@ -1,6 +1,8 @@
+<img src="public/console.svg" width="72" height="72" alt="">
+
 # Synthesis Console
 
-Local-first, open-source tooling for synthesis engineering. Renders your project management YAML and markdown files as browsable, searchable pages in a web browser.
+Local-first, open-source tooling for Synthesis Engineering. Renders your project management YAML and markdown files as browsable, searchable pages in a web browser.
 
 **Website:** [ragenie.ai/synthesis-console](https://ragenie.ai/synthesis-console/)
 
@@ -10,7 +12,7 @@ Read the origin story: [Synthesis Console: open-source tooling for synthesis eng
 
 ## What Is This?
 
-If you practice synthesis engineering — managing projects through structured markdown and YAML conventions — you accumulate files: project indexes, working context documents, reference files, session archives, lessons learned. These files are the working memory of your practice. But browsing them means reading raw files in a text editor or asking your AI agent to parse them.
+If you practice Synthesis Engineering — managing projects through structured markdown and YAML conventions — you accumulate files: project indexes, working context documents, reference files, session archives, lessons learned. These files are the working memory of your practice. But browsing them means reading raw files in a text editor or asking your AI agent to parse them.
 
 Synthesis Console renders those files as a browsable console. Project list with status badges and tag filtering. Project detail with rendered markdown. Session history. Lessons learned. All from the files you already have, with no import step and no database.
 

@@ -48,15 +48,15 @@
 
   /* Brand: the favicon's slate and sky */
   --accent: light-dark(#0284c7, #38bdf8);
-  --accent-text: light-dark(#0369a1, #4cc4f9);
+  --accent-text: light-dark(#12577c, #83cff7);
   --accent-hover: light-dark(#075985, #7dd3fc);
   --accent-subtle: light-dark(#e6f4fd, rgba(56, 189, 248, 0.14));
   --accent-subtle-2: light-dark(#f2f9fe, rgba(56, 189, 248, 0.07));
   --accent-border: light-dark(#b9e0f7, rgba(56, 189, 248, 0.34));
-  --btn-primary: light-dark(#0369a1, #38bdf8);
+  --btn-primary: light-dark(#12577c, #83cff7);
   --btn-primary-hover: light-dark(#075985, #7dd3fc);
   --btn-primary-text: light-dark(#ffffff, #062436);
-  --focus: light-dark(#0ea5e9, #38bdf8);
+  --focus: light-dark(#5442aa, #bdadff);
 
   /* Status: one meaning each */
   --ok: light-dark(#15803d, #4ade80);
@@ -483,7 +483,7 @@ tbody tr:hover td { background: var(--accent-subtle-2); }
   letter-spacing: -0.01em;
 }
 .brand:hover { color: var(--text); text-decoration: none; }
-.brand-mark { width: 26px; height: 26px; border-radius: 7px; box-shadow: var(--shadow-1); }
+.brand-mark { flex: none; width: 28px; height: 28px; border-radius: 6px; box-shadow: var(--shadow-1); }
 .brand-name { white-space: nowrap; }
 
 .badge-demo {
