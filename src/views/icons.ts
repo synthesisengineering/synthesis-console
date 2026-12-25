@@ -72,7 +72,7 @@ export function icon(name: IconName, cls = "icon"): string {
   return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${PATHS[name]}</svg>`;
 }
 
-/** The brand mark: the favicon's slate tile, sky chevron and light underline. */
+/** Keep the product name in the adjacent label. The favicon uses the smaller drawing. */
 export function brandMark(cls = "brand-mark"): string {
-  return `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect x="2" y="2" width="60" height="60" rx="13" fill="#1e293b"/><path d="M15 22 L27 32 L15 42" fill="none" stroke="#38bdf8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><line x1="32" y1="44" x2="49" y2="44" stroke="#e2e8f0" stroke-width="6" stroke-linecap="round"/></svg>`;
+  return `<svg class="${cls}" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><rect x="0" y="0" width="100" height="100" rx="22" fill="#213348"/><path fill="#83CFF7" fill-rule="evenodd" d="M17 38V29Q17 19 27 19H83V32H23Z"/><path fill="#FFF8E9" fill-rule="evenodd" d="M17 43L23 37H83V71Q83 81 73 81H17ZM28 50L34 44L49 59L34 74L28 68L37 59ZM50 65v8h20v-8Z"/></svg>`;
 }
