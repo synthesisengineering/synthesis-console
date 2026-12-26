@@ -11,7 +11,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # GitHub is often out of its Apple silicon Macs and cancels a job that waited 15 minutes for one. It has not been
+        # out of its Intel Macs, and this job tests nothing that depends on the chip.
+        os: [ubuntu-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
