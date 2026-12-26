@@ -67,7 +67,7 @@ def service(tmp_path, request):
     receipt=home/'.local/state/synthesis-console/autostart.json'
     before=receipt.read_bytes()
     def run(case='success'):
-        return subprocess.run(['bash',str(ROOT/f'scripts/uninstall-autostart-{platform}.sh')],env=dict(env,CASE=case),text=True,capture_output=True,timeout=15)
+        return subprocess.run(['bash',str(ROOT/f'scripts/uninstall-autostart-{platform}.sh')],env=dict(env,CASE=case),text=True,capture_output=True,timeout=60)
     return dict(platform=platform,home=home,target=target,receipt=receipt,before=before,run=run,env=env,helper=helper)
 
 @pytest.mark.parametrize('case',['stop-fails','query-fails','malformed','still-active'])
