@@ -36,7 +36,8 @@ The Console still makes no third-party requests: the stylesheet, the client scri
 
 Five views read the synthesis v5 system on this machine. v5 is installed by the
 [synthesis-skills](https://github.com/synthesisengineering/synthesis-skills)
-plugin in each harness (Claude Code, Codex, Muse); its runtime lives in
+plugin in each harness (Claude Code, Codex, Muse, DeepSeek Harness, OpenCode,
+Google Antigravity); its runtime lives in
 `SYNTHESIS_HOME` (default `~/.synthesis/v5`). Skill scripts resolve from the
 runtime's `current/skills` and then from each harness's plugin cache, newest
 version first, counting only plugin versions that carry the v5 runtime package.
@@ -448,7 +449,8 @@ Plans include draft messages with grounding — each draft shows the research be
 Synthesis Console is the viewing layer. The methodology that produces the files it renders comes from [synthesis skills](https://github.com/synthesisengineering/synthesis-skills) — a library of open-source agent skills for project management, context lifecycle, daily planning, code review, and more.
 
 To use the complete system, install synthesis-skills v5 (one plugin for Claude
-Code, Codex and Muse, with its runtime and the `synthesis` command) on macOS:
+Code, Codex, Muse, DeepSeek Harness, OpenCode and Google Antigravity, with its runtime
+and the `synthesis` command) on macOS:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh

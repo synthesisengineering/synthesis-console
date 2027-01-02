@@ -17,7 +17,8 @@ workspace <name>.
 The prompt names the project-management workspace (not the console
 source key) and the skill by name. It never embeds a filesystem
 path, so it is identical on every machine: no client name, no
-release version. Native harnesses (Claude Code, Codex, Muse)
+release version. Native harnesses (Claude Code, Codex, Muse,
+DeepSeek Harness, OpenCode, Google Antigravity)
 invoke the skill by name; skill-less harnesses locate the skill
 file via the lookup order in the skill's §1.
 
